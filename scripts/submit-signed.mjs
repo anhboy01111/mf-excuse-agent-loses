@@ -1,29 +1,48 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
-const [keypair, ...extra] = process.argv.slice(2);
-if (!keypair || extra.length) {
-  console.error('Usage: node /path/to/scripts/submit-signed.mjs /path/to/payout-wallet-keypair.json');
-  process.exit(2);
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 
-const cli = resolve('cli', 'makefun.mjs');
-if (!existsSync(cli)) {
-  console.error('Run this command from the root of the unpacked make.fun kit.');
-  process.exit(2);
+function main(args) {
+  if (args.length !== 2 || args.some((arg) => !arg.trim())) {
+    console.error('Usage: node scripts/submit-signed.mjs <unpacked-kit-directory> <wallet-keypair-file>');
+    return 2;
+  }
+
+  const kit = resolve(args[0]);
+  const keypair = resolve(args[1]);
+  const cli = join(kit, 'cli', 'makefun.mjs');
+
+  if (!isFile(cli)) {
+    console.error('The kit directory must contain cli/makefun.mjs.');
+    return 2;
+  }
+  if (!isFile(keypair)) {
+    console.error('The wallet keypair must be an existing local file.');
+    return 2;
+  }
+
+  const result = spawnSync(process.execPath, [cli, 'submit', '--keypair', keypair], {
+    cwd: kit,
+    stdio: 'inherit',
+  });
+
+  if (result.error) {
+    console.error(`Could not run the make.fun CLI: ${result.error.message}`);
+    return 1;
+  }
+  if (result.signal) {
+    console.error(`The make.fun CLI was interrupted by ${result.signal}.`);
+    return 1;
+  }
+  return result.status ?? 1;
 }
 
-const keypairPath = resolve(keypair);
-if (!existsSync(keypairPath)) {
-  console.error('The wallet keypair file does not exist.');
-  process.exit(2);
-}
-
-const result = spawnSync(process.execPath, [cli, 'submit', '--keypair', keypairPath], {
-  stdio: 'inherit',
-});
-if (result.error) {
-  console.error(`Could not start the make.fun CLI: ${result.error.message}`);
-}
-process.exitCode = result.status ?? 1;
+process.exitCode = main(process.argv.slice(2));
